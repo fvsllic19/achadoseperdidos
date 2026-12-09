@@ -1,0 +1,535 @@
+openapi: 3.0.3
+info:
+  title: Sistema de Achados e Perdidos API
+  version: 2.0.0
+  description: >
+    API RESTful do Sistema de Achados e Perdidos Universitário com autenticação stateless JWT (HS256),
+    autorização por papéis (ADMIN e USUARIO), filtros dinâmicos combináveis e persistência em PostgreSQL.
+servers:
+  - url: http://localhost:8080
+    description: Backend Spring Boot (local / Docker)
+  - url: http://localhost:3000/api
+    description: Via proxy reverso Nginx do frontend Docker
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Autenticacao
+    description: Login e cadastro público de contas USUARIO
+  - name: Categorias
+    description: Consulta de categorias de objetos
+  - name: Objetos
+    description: Consulta, busca, filtros dinâmicos combináveis e gestão de objetos encontrados
+
+paths:
+  /auth/login:
+    post:
+      tags: [Autenticacao]
+      summary: Realiza login e retorna um token JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequestDTO'
+      responses:
+        '200':
+          description: Autenticação realizada com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponseDTO'
+        '400':
+          description: Campos obrigatórios ausentes ou inválidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorMap'
+        '401':
+          description: Credenciais inválidas
+
+  /auth/register:
+    post:
+      tags: [Autenticacao]
+      summary: Cadastra uma nova conta com papel USUARIO e retorna um token JWT
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequestDTO'
+      responses:
+        '201':
+          description: Usuário cadastrado com sucesso (sempre com papel USUARIO)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponseDTO'
+        '400':
+          description: Dados inválidos ou e-mail já cadastrado
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/ValidationErrorMap'
+                  - type: string
+
+  /categorias:
+    get:
+      tags: [Categorias]
+      summary: Lista todas as categorias (ADMIN ou USUARIO)
+      responses:
+        '200':
+          description: Lista de categorias
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/CategoriaDTO'
+        '401':
+          description: Token ausente, inválido ou expirado
+
+  /categorias/{id}:
+    get:
+      tags: [Categorias]
+      summary: Busca uma categoria pelo ID (ADMIN ou USUARIO)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Categoria encontrada
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoriaDTO'
+        '401':
+          description: Token ausente, inválido ou expirado
+        '404':
+          description: Categoria não encontrada
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: Categoria não encontrada
+
+  /objetos:
+    get:
+      tags: [Objetos]
+      summary: Lista todos os objetos com filtros dinâmicos combináveis e paginação (exige perfil ADMIN)
+      parameters:
+        - name: nome
+          in: query
+          required: false
+          description: Filtro parcial case-insensitive pelo nome do objeto
+          schema:
+            type: string
+        - name: situacao
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/Situacao'
+        - name: dataEncontrado
+          in: query
+          required: false
+          description: Data exata em formato ISO-8601 (YYYY-MM-DD)
+          schema:
+            type: string
+            format: date
+        - name: categoriaId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: localEncontrado
+          in: query
+          required: false
+          description: Filtro parcial case-insensitive pelo local encontrado
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+            example: dataEncontrado,desc
+      responses:
+        '200':
+          description: Página de objetos filtrados
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageObjetoResponseDTO'
+        '401':
+          description: Token ausente, inválido ou expirado
+        '403':
+          description: Acesso negado (exige ROLE_ADMIN)
+
+    post:
+      tags: [Objetos]
+      summary: Cadastra um novo objeto encontrado (exige perfil ADMIN)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObjetoRequestDTO'
+      responses:
+        '201':
+          description: Objeto cadastrado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjetoResponseDTO'
+        '400':
+          description: Erro de validação de campos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorMap'
+        '401':
+          description: Não autenticado
+        '403':
+          description: Acesso negado (exige ROLE_ADMIN)
+        '404':
+          description: Categoria ou usuário responsável não encontrado
+
+  /objetos/disponiveis:
+    get:
+      tags: [Objetos]
+      summary: Lista objetos com situação DISPONIVEL com paginação e filtros opcionais (ADMIN ou USUARIO)
+      parameters:
+        - name: nome
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: dataEncontrado
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: categoriaId
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int64
+        - name: localEncontrado
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: page
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 0
+        - name: size
+          in: query
+          required: false
+          schema:
+            type: integer
+            default: 10
+        - name: sort
+          in: query
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Página de objetos disponíveis
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PageObjetoResponseDTO'
+        '401':
+          description: Não autenticado
+
+  /objetos/buscar:
+    get:
+      tags: [Objetos]
+      summary: Pesquisa objetos pelo nome (ADMIN ou USUARIO)
+      parameters:
+        - name: nome
+          in: query
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Lista de objetos encontrados ou mensagem "Objeto não encontrado"
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items:
+                      $ref: '#/components/schemas/ObjetoResponseDTO'
+                  - type: string
+                    example: Objeto não encontrado
+        '400':
+          description: Nome vazio ou em branco
+          content:
+            text/plain:
+              schema:
+                type: string
+                example: Informe o nome do objeto
+        '401':
+          description: Não autenticado
+
+  /objetos/{id}:
+    get:
+      tags: [Objetos]
+      summary: Busca um objeto pelo ID (exige perfil ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '200':
+          description: Objeto encontrado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjetoResponseDTO'
+        '401':
+          description: Não autenticado
+        '403':
+          description: Acesso negado (exige ROLE_ADMIN)
+        '404':
+          description: Objeto não encontrado
+
+    put:
+      tags: [Objetos]
+      summary: Atualiza um objeto e dispara evento Observer na transição DISPONIVEL -> DEVOLVIDO (exige perfil ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ObjetoRequestDTO'
+      responses:
+        '200':
+          description: Objeto atualizado com sucesso
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ObjetoResponseDTO'
+        '400':
+          description: Erro de validação
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ValidationErrorMap'
+        '401':
+          description: Não autenticado
+        '403':
+          description: Acesso negado (exige ROLE_ADMIN)
+        '404':
+          description: Objeto ou categoria não encontrada
+
+    delete:
+      tags: [Objetos]
+      summary: Remove um objeto cadastrado (exige perfil ADMIN)
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: integer
+            format: int64
+      responses:
+        '204':
+          description: Objeto removido com sucesso
+        '401':
+          description: Não autenticado
+        '403':
+          description: Acesso negado (exige ROLE_ADMIN)
+        '404':
+          description: Objeto não encontrado
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Informe o token JWT obtido em POST /auth/login ou POST /auth/register
+
+  schemas:
+    Perfil:
+      type: string
+      enum: [ADMIN, USUARIO]
+
+    Situacao:
+      type: string
+      enum: [DISPONIVEL, DEVOLVIDO]
+
+    LoginRequestDTO:
+      type: object
+      required: [email, senha]
+      properties:
+        email:
+          type: string
+          format: email
+          example: admin@universidade.com
+        senha:
+          type: string
+          format: password
+
+    RegisterRequestDTO:
+      type: object
+      required: [email, senha]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: aluno@universidade.com
+        senha:
+          type: string
+          format: password
+          minLength: 6
+          maxLength: 100
+
+    LoginResponseDTO:
+      type: object
+      properties:
+        token:
+          type: string
+        expiresIn:
+          type: integer
+          format: int64
+          example: 3600
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Perfil'
+
+    CategoriaDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        nome:
+          type: string
+          maxLength: 100
+        descricao:
+          type: string
+          maxLength: 255
+          nullable: true
+
+    ObjetoRequestDTO:
+      type: object
+      required: [nome, localEncontrado, dataEncontrado, situacao, categoriaId]
+      properties:
+        nome:
+          type: string
+          maxLength: 100
+          example: Fone Bluetooth
+        descricao:
+          type: string
+          maxLength: 255
+          nullable: true
+          example: Fone preto com estojo de carregamento
+        localEncontrado:
+          type: string
+          maxLength: 255
+          example: Biblioteca Central
+        dataEncontrado:
+          type: string
+          format: date
+          description: Deve ser passada ou presente (@PastOrPresent)
+          example: '2026-12-07'
+        situacao:
+          $ref: '#/components/schemas/Situacao'
+        categoriaId:
+          type: integer
+          format: int64
+          example: 1
+
+    ObjetoResponseDTO:
+      type: object
+      properties:
+        id:
+          type: integer
+          format: int64
+        nome:
+          type: string
+        descricao:
+          type: string
+          nullable: true
+        localEncontrado:
+          type: string
+        dataEncontrado:
+          type: string
+          format: date
+        situacao:
+          $ref: '#/components/schemas/Situacao'
+        categoria:
+          $ref: '#/components/schemas/CategoriaDTO'
+
+    PageObjetoResponseDTO:
+      type: object
+      properties:
+        content:
+          type: array
+          items:
+            $ref: '#/components/schemas/ObjetoResponseDTO'
+        totalElements:
+          type: integer
+          format: int64
+        totalPages:
+          type: integer
+        size:
+          type: integer
+        number:
+          type: integer
+        first:
+          type: boolean
+        last:
+          type: boolean
+
+    ValidationErrorMap:
+      type: object
+      additionalProperties:
+        type: string
+      example:
+        nome: O nome é obrigatório
+        dataEncontrado: A data não pode ser futura
